@@ -166,6 +166,23 @@ export async function existingReview(
     : undefined;
 }
 
+export async function isDraftPending(
+  repository: string,
+  number: number,
+  reviewId: number,
+): Promise<boolean> {
+  const endpoint = `repos/${repository}/pulls/${number}/reviews/${reviewId}`;
+  try {
+    const state = await run(["gh", "api", endpoint, "--jq", ".state"]);
+    return state === "PENDING";
+  } catch (error) {
+    // A deleted review and an inaccessible repository both answer 404.
+    if (error instanceof Error && /HTTP 404\b/.test(error.message))
+      return false;
+    throw error;
+  }
+}
+
 export async function checkoutPullRequest(
   pr: PullRequest,
   excludePaths: string[] = [],

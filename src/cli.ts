@@ -278,9 +278,15 @@ export async function runCli(args: string[]): Promise<void> {
         if (rest.length) throw new Error("poll does not accept arguments");
         await poll();
         break;
-      case "drafts":
-        await draftsCommand(rest);
+      case "drafts": {
+        const store = await ReviewStore.open();
+        try {
+          await draftsCommand(rest, store);
+        } finally {
+          store.close();
+        }
         break;
+      }
       case "status":
         await statusCommand(rest);
         break;
