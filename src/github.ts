@@ -5,6 +5,7 @@ import { z } from "zod";
 import { DiffCollector } from "./diff-collect.ts";
 import { diffScope } from "./diff-scope.ts";
 import { runCommand } from "./process.ts";
+import { reviewLink } from "./review-link.ts";
 
 const prSchema = z.object({
   url: z.string().url(),
@@ -43,7 +44,6 @@ const remoteReviewsSchema = z.array(
       state: z.string(),
       body: z.string().nullable(),
       commit_id: z.string(),
-      html_url: z.string().url(),
       user: z.object({ login: z.string() }),
     }),
   ),
@@ -156,14 +156,14 @@ export async function existingReview(
     ) ??
     matches.find((review) => review.state === "PENDING") ??
     matches[0];
-  return match
-    ? {
-        id: match.id,
-        url: match.html_url,
-        state: match.state as RemoteReview["state"],
-        ...(match.baseSha ? { baseSha: match.baseSha } : {}),
-      }
-    : undefined;
+  if (!match) return undefined;
+  const state = match.state as RemoteReview["state"];
+  return {
+    id: match.id,
+    url: reviewLink(pr.url, { id: match.id, state }),
+    state,
+    ...(match.baseSha ? { baseSha: match.baseSha } : {}),
+  };
 }
 
 export async function isDraftPending(

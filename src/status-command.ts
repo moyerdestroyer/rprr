@@ -1,3 +1,5 @@
+import { checkDraft } from "./drafts-command.ts";
+import { isDraftPending } from "./github.ts";
 import { healthSnapshot } from "./health.ts";
 import { serviceStatus } from "./service.ts";
 import { type PollRun, type ReviewJob, ReviewStore } from "./state.ts";
@@ -12,6 +14,7 @@ import {
 
 type Health = Awaited<ReturnType<typeof healthSnapshot>>;
 type Service = Awaited<ReturnType<typeof serviceStatus>>;
+type Verify = typeof isDraftPending;
 
 function timerFailed(service: Service): boolean {
   return (
@@ -111,7 +114,28 @@ function printFailures(jobs: ReviewJob[], lastPoll: PollRun | undefined): void {
   }
 }
 
-function inspectJob(selector: string, jobs: ReviewJob[]): void {
+export async function draftStatus(
+  job: ReviewJob,
+  store: ReviewStore,
+  verify: Verify = isDraftPending,
+): Promise<string> {
+  const check = await checkDraft(job, verify);
+  if (check.state === "stale" && job.review_id !== null) {
+    store.clearDeletedDraft(job.repository, job.pr_number, job.review_id);
+    return "Draft: submitted or deleted on GitHub; cleared from local tracking.";
+  }
+  const link = `Draft: ${terminalText(reviewUrl(job))}`;
+  return check.state === "unverified"
+    ? `${link}\nThe draft could not be checked against GitHub.`
+    : link;
+}
+
+async function inspectJob(
+  selector: string,
+  jobs: ReviewJob[],
+  store: ReviewStore,
+  verify: Verify,
+): Promise<void> {
   const match =
     /^(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/|([\w.-]+\/[\w.-]+)#)([1-9]\d*)$/.exec(
       selector,
@@ -132,7 +156,7 @@ function inspectJob(selector: string, jobs: ReviewJob[]): void {
     `Updated: ${terminalText(job.completed_at ?? job.started_at ?? "unknown")}`,
   );
   if (job.review_state === "PENDING")
-    console.log(`Draft: ${terminalText(reviewUrl(job))}`);
+    console.log(await draftStatus(job, store, verify));
   if (job.error) console.log(`\n${wrapText(job.error, 76).join("\n")}`);
   if (needsAttention(job)) {
     if (job.status === "blocked")
@@ -174,7 +198,7 @@ export async function statusCommand(args: string[]): Promise<void> {
       return;
     }
     if (args[0]) {
-      inspectJob(args[0], jobs);
+      await inspectJob(args[0], jobs, store, isDraftPending);
       return;
     }
     const [health, service] = await Promise.all([

@@ -151,14 +151,18 @@ fi
   }
   try {
     const create = `import { postReview } from ${JSON.stringify(source)}; console.log(JSON.stringify(await postReview(${JSON.stringify(pr)}, ${JSON.stringify(review)}, ${JSON.stringify(diff)})));`;
-    expect((await call(create, [[]], "PENDING")).state).toBe("PENDING");
+    expect(await call(create, [[]], "PENDING")).toMatchObject({
+      state: "PENDING",
+      url: `${pr.url}/files`,
+    });
     expect(JSON.parse(await readFile(capture, "utf8"))).not.toHaveProperty(
       "event",
     );
     const createPublic = `import { postReview } from ${JSON.stringify(source)}; console.log(JSON.stringify(await postReview(${JSON.stringify(pr)}, ${JSON.stringify(review)}, ${JSON.stringify(diff)}, true)));`;
-    expect((await call(createPublic, [[]], "COMMENTED")).state).toBe(
-      "COMMENTED",
-    );
+    expect(await call(createPublic, [[]], "COMMENTED")).toMatchObject({
+      state: "COMMENTED",
+      url: `${pr.url}#pullrequestreview-42`,
+    });
     expect(JSON.parse(await readFile(capture, "utf8"))).toHaveProperty(
       "event",
       "COMMENT",
@@ -176,14 +180,23 @@ fi
       ],
     ];
     const submit = `import { submitExistingDraft } from ${JSON.stringify(source)}; console.log(JSON.stringify(await submitExistingDraft(${JSON.stringify(pr.url)})));`;
-    expect((await call(submit, pending, "COMMENTED")).postedReview.state).toBe(
-      "COMMENTED",
-    );
+    expect(await call(submit, pending, "COMMENTED")).toMatchObject({
+      postedReview: {
+        state: "COMMENTED",
+        url: `${pr.url}#pullrequestreview-42`,
+      },
+    });
     expect(JSON.parse(await readFile(capture, "utf8"))).toEqual({
       event: "COMMENT",
     });
     const foreign = [[{ ...pending[0]?.[0], user: { login: "someone-else" } }]];
     expect(await call(submit, foreign, "COMMENTED")).toBeUndefined();
+    const lookup = `import { existingReview } from ${JSON.stringify(fileURLToPath(new URL("../src/github.ts", import.meta.url)))}; console.log(JSON.stringify(await existingReview(${JSON.stringify(pr)})));`;
+    expect(await call(lookup, pending, "PENDING")).toMatchObject({
+      id: 42,
+      state: "PENDING",
+      url: `${pr.url}/files`,
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

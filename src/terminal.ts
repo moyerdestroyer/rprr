@@ -1,4 +1,5 @@
 import mascot from "../assets/mascot.txt" with { type: "text" };
+import { reviewLink } from "./review-link.ts";
 import type { ReviewJob } from "./state.ts";
 
 // Errors can contain agent output. Keep terminal control sequences out of views.
@@ -20,7 +21,10 @@ export function prLabel(job: ReviewJob): string {
 }
 
 export function reviewUrl(job: ReviewJob): string {
-  return `${prUrl(job)}#pullrequestreview-${job.review_id}`;
+  return reviewLink(prUrl(job), {
+    id: job.review_id,
+    state: job.review_state,
+  });
 }
 
 export function wrapText(value: string, width: number): string[] {

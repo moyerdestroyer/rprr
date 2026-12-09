@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { draftsCommand } from "../src/drafts-command.ts";
+import { checkDraft, draftsCommand } from "../src/drafts-command.ts";
 import { ReviewStore } from "../src/state.ts";
 
 const directories: string[] = [];
@@ -53,7 +53,8 @@ test("drafts clear entries that were submitted or deleted on GitHub", async () =
     expect(remaining[0]?.pr_number).toBe(1);
     expect(output).toContain("1 draft to review");
     expect(output).toContain("https://github.com/org/kept/pull/1");
-    expect(output).toContain("#pullrequestreview-43");
+    expect(output).toContain("https://github.com/org/kept/pull/1/files\n");
+    expect(output).not.toContain("#pullrequestreview");
     expect(output).not.toContain("org/submitted");
     expect(output).toContain(
       "Cleared 2 drafts that were submitted or deleted on GitHub.",
@@ -102,8 +103,25 @@ test("drafts --json reconciles stale entries before printing", async () => {
     expect(parsed).toHaveLength(1);
     expect(parsed[0]?.reviewId).toBe(9);
     expect(parsed[0]?.reviewUrl).toBe(
-      "https://github.com/org/repo/pull/6#pullrequestreview-9",
+      "https://github.com/org/repo/pull/6/files",
     );
+  } finally {
+    store.close();
+  }
+});
+
+test("a tracked draft without a review ID cannot be checked", async () => {
+  const store = await openStore();
+  try {
+    store.recordPosted("org/repo", 10, "a".repeat(40), 11, "PENDING");
+    const job = store.drafts()[0];
+    if (!job) throw new Error("Missing draft");
+    expect(await checkDraft(job, async () => true)).toMatchObject({
+      state: "pending",
+    });
+    expect(
+      await checkDraft({ ...job, review_id: null }, async () => true),
+    ).toMatchObject({ state: "unverified" });
   } finally {
     store.close();
   }

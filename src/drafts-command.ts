@@ -6,26 +6,25 @@ type Verify = typeof isDraftPending;
 
 type DraftCheck = { job: ReviewJob; state: "pending" | "stale" | "unverified" };
 
+export async function checkDraft(
+  job: ReviewJob,
+  verify: Verify,
+): Promise<DraftCheck> {
+  if (job.review_id === null) return { job, state: "unverified" };
+  try {
+    const pending = await verify(job.repository, job.pr_number, job.review_id);
+    return { job, state: pending ? "pending" : "stale" };
+  } catch {
+    // Network or authentication failures must not drop tracked drafts.
+    return { job, state: "unverified" };
+  }
+}
+
 async function checkDrafts(
   jobs: ReviewJob[],
   verify: Verify,
 ): Promise<DraftCheck[]> {
-  return Promise.all(
-    jobs.map(async (job) => {
-      if (job.review_id === null) return { job, state: "unverified" };
-      try {
-        const pending = await verify(
-          job.repository,
-          job.pr_number,
-          job.review_id,
-        );
-        return { job, state: pending ? "pending" : "stale" };
-      } catch {
-        // Network or authentication failures must not drop tracked drafts.
-        return { job, state: "unverified" };
-      }
-    }),
-  );
+  return Promise.all(jobs.map((job) => checkDraft(job, verify)));
 }
 
 function reconcile(

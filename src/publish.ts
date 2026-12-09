@@ -9,11 +9,11 @@ import {
   reviewIsCurrent,
   reviewMarker,
 } from "./github.ts";
+import { reviewLink } from "./review-link.ts";
 
 const responseSchema = z.object({
   id: z.number().int().positive(),
   state: z.enum(["PENDING", "COMMENTED"]),
-  html_url: z.string().url(),
 });
 
 export function reviewPayload(
@@ -50,7 +50,11 @@ export function verifyUnchanged(
     );
 }
 
-async function post(endpoint: string, payload: unknown): Promise<RemoteReview> {
+async function post(
+  pr: PullRequest,
+  endpoint: string,
+  payload: unknown,
+): Promise<RemoteReview> {
   const child = Bun.spawn(
     ["gh", "api", endpoint, "--method", "POST", "--input", "-"],
     {
@@ -71,7 +75,11 @@ async function post(endpoint: string, payload: unknown): Promise<RemoteReview> {
       `GitHub rejected review: ${stderr.trim() || stdout.trim()}`,
     );
   const result = responseSchema.parse(JSON.parse(stdout));
-  return { id: result.id, url: result.html_url, state: result.state };
+  return {
+    id: result.id,
+    url: reviewLink(pr.url, result),
+    state: result.state,
+  };
 }
 
 async function deletePending(pr: PullRequest, reviewId: number): Promise<void> {
@@ -100,6 +108,7 @@ async function reuseOrReplace(
   if (reviewIsCurrent(previous, pr)) {
     if (publish && previous.state === "PENDING") {
       const submitted = await post(
+        pr,
         `repos/${pr.repository}/pulls/${pr.number}/reviews/${previous.id}/events`,
         { event: "COMMENT" },
       );
@@ -143,7 +152,7 @@ export async function postReview(
   }
   verifyUnchanged(pr, await loadPullRequest(pr.url));
   const endpoint = `repos/${pr.repository}/pulls/${pr.number}/reviews`;
-  const result = await post(endpoint, reviewPayload(pr, review, publish));
+  const result = await post(pr, endpoint, reviewPayload(pr, review, publish));
   const expected = publish ? "COMMENTED" : "PENDING";
   if (result.state !== expected)
     throw new Error(`GitHub returned ${result.state} instead of ${expected}`);
@@ -175,6 +184,7 @@ export async function submitExistingDraft(selector: string): Promise<
   )
     throw new Error("Pending review changed before submission");
   const submitted = await post(
+    pr,
     `repos/${pr.repository}/pulls/${pr.number}/reviews/${existing.id}/events`,
     { event: "COMMENT" },
   );

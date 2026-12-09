@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const program = `import { notifyDraft } from ${JSON.stringify(join(import.meta.dir, "../src/notify.ts"))}; await notifyDraft({ repository: "org/repo", number: 12 }, { url: "https://github.com/org/repo/pull/12#pullrequestreview-1" });`;
+const program = `import { notifyDraft } from ${JSON.stringify(join(import.meta.dir, "../src/notify.ts"))}; await notifyDraft({ repository: "org/repo", number: 12 }, { url: "https://github.com/org/repo/pull/12/files" });`;
 const mascot = join(import.meta.dir, "../assets/mascot-v3.png");
 
 async function fixture() {
@@ -73,7 +73,7 @@ async function assertMascot(args: string[]): Promise<string> {
   expect(args).not.toContain("--wait");
   expect(args).toContain("Draft review ready");
   expect(args).toContain(
-    "org/repo#12\nhttps://github.com/org/repo/pull/12#pullrequestreview-1",
+    "org/repo#12\nhttps://github.com/org/repo/pull/12/files",
   );
   return icon;
 }

@@ -31,7 +31,10 @@ async function fixture() {
   const bin = join(home, "bin");
   await mkdir(bin);
   for (const [name, script] of [
-    ["gh", '#!/bin/sh\n[ "$1" = auth ] && exit 0\nexit 1\n'],
+    [
+      "gh",
+      '#!/bin/sh\n[ "$1" = auth ] && exit 0\n[ "$1" = api ] && [ -n "$RPRR_TEST_REVIEW_STATE" ] && printf \'%s\\n\' "$RPRR_TEST_REVIEW_STATE" && exit 0\nexit 1\n',
+    ],
     [
       "systemctl",
       '#!/bin/sh\necho "$*" >> "$RPRR_TEST_CALLS"\ncase "$*" in *is-enabled*) echo disabled;; *is-active*) echo inactive;; esac\n',
@@ -54,6 +57,7 @@ async function fixture() {
     XDG_CACHE_HOME: join(home, ".cache"),
     PATH: `${bin}:${process.env.PATH}`,
     RPRR_TEST_CALLS: join(home, "systemctl.log"),
+    RPRR_TEST_REVIEW_STATE: "",
     VISUAL: join(bin, "rprr-test-editor"),
   };
   const config = join(env.XDG_CONFIG_HOME, "rprr", "config.json");
@@ -292,18 +296,51 @@ test("drafts command lists locally recorded pending reviews", async () => {
   expect(drafts.stdout).toContain("1 draft to review");
   expect(drafts.stdout).toContain("1. org/repo#12");
   expect(drafts.stdout).toContain(
-    "https://github.com/org/repo/pull/12#pullrequestreview-52",
+    "https://github.com/org/repo/pull/12/files\n",
   );
+  expect(drafts.stdout).not.toContain("#pullrequestreview");
   expect(drafts.stdout).toContain("--publish");
   expect(drafts.stdout).not.toContain("a".repeat(40));
   expect(drafts.stdout).not.toContain("\u001b");
   expect(JSON.parse((await cli("drafts", "--json")).stdout)).toMatchObject([
     {
       url: "https://github.com/org/repo/pull/12",
-      reviewUrl: "https://github.com/org/repo/pull/12#pullrequestreview-52",
+      reviewUrl: "https://github.com/org/repo/pull/12/files",
       reviewId: 52,
     },
   ]);
+});
+
+test("status checks a tracked draft against GitHub before linking it", async () => {
+  const { env, cli } = await fixture();
+  const store = await ReviewStore.open(
+    join(env.XDG_STATE_HOME, "rprr", "reviews.sqlite"),
+  );
+  try {
+    store.recordPosted("org/repo", 15, "a".repeat(40), 54, "PENDING");
+    store.recordPosted("org/repo", 16, "b".repeat(40), 55, "PENDING");
+  } finally {
+    store.close();
+  }
+  env.RPRR_TEST_REVIEW_STATE = "PENDING";
+  const pending = await cli("status", "org/repo#15");
+  expect(pending.code).toBe(0);
+  expect(pending.stdout).toContain(
+    "Draft: https://github.com/org/repo/pull/15/files",
+  );
+  expect(pending.stdout).not.toContain("could not be checked");
+  env.RPRR_TEST_REVIEW_STATE = "APPROVED";
+  const submitted = await cli("status", "org/repo#16");
+  expect(submitted.code).toBe(0);
+  expect(submitted.stdout).toContain(
+    "Draft: submitted or deleted on GitHub; cleared from local tracking.",
+  );
+  expect(submitted.stdout).not.toContain("/files");
+  env.RPRR_TEST_REVIEW_STATE = "PENDING";
+  const drafts = await cli("drafts");
+  expect(drafts.stdout).toContain("1 draft to review");
+  expect(drafts.stdout).toContain("org/repo#15");
+  expect(drafts.stdout).not.toContain("org/repo#16");
 });
 
 test("setup rejects broken authentication and a missing agent without writing config", async () => {
@@ -407,9 +444,14 @@ test("status summarizes all current PRs and provides local failure inspection", 
   expect((await cli("status", "ORG/REPO#13")).stdout).toContain(
     "Automatic retry waits for changed inputs",
   );
-  expect((await cli("status", "org/repo#15")).stdout).toContain(
-    "Draft: https://github.com/org/repo/pull/15#pullrequestreview-54",
+  const draft = await cli("status", "org/repo#15");
+  expect(draft.stdout).toContain(
+    "Draft: https://github.com/org/repo/pull/15/files",
   );
+  expect(draft.stdout).toContain(
+    "The draft could not be checked against GitHub.",
+  );
+  expect(draft.stdout).not.toContain("#pullrequestreview");
   expect((await cli("status", "org/repo#999")).stderr).toContain(
     "No locally tracked review",
   );
