@@ -62,6 +62,36 @@ test("inline comments require added lines in the correct file", () => {
   expect(() => validateInlineLocations(contextLine, diff)).toThrow();
 });
 
+test("deleted files in a diff are skipped without breaking inline validation", () => {
+  const deletedDiff = `diff --git a/old.ts b/old.ts
+deleted file mode 100644
+index 123..000 100644
+--- a/old.ts
++++ /dev/null
+@@ -1,2 +0,0 @@
+-removed one
+-removed two
+${diff}`;
+  const lines = addedLines(deletedDiff);
+  expect(lines.has("old.ts")).toBe(false);
+  expect([...(lines.get("src/file name.ts") ?? [])]).toEqual([2, 3, 12]);
+  validateInlineLocations(review, deletedDiff);
+  const finding = review.findings[0];
+  if (!finding) throw new Error("Test finding is missing");
+  expect(() =>
+    validateInlineLocations(
+      { ...review, findings: [{ ...finding, file: "old.ts", line: 1 }] },
+      deletedDiff,
+    ),
+  ).toThrow("Finding is not on an added PR line: old.ts:1");
+  expect(() =>
+    addedLines("diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n+x\n"),
+  ).toThrow("Unsupported PR diff hunk");
+  expect(() =>
+    addedLines("diff --git a/a.ts b/a.ts\n+++ c/a.ts\n@@ -1 +1 @@\n+x\n"),
+  ).toThrow("Unsupported PR diff hunk");
+});
+
 test("draft review payload omits the public event and stays pinned to the head", () => {
   expect(reviewPayload(pr, review)).toEqual({
     commit_id: pr.headRefOid,

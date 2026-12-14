@@ -14,10 +14,12 @@ function recordLine(line: string, lineNumber: number, added: Set<number>) {
   return line.startsWith(" ") ? lineNumber + 1 : lineNumber;
 }
 
-function filePath(
-  line: string,
-  files: Map<string, Set<number>>,
-): string | undefined {
+type DiffTarget =
+  | { kind: "file"; path: string }
+  | { kind: "deleted" }
+  | undefined;
+
+function diffTarget(line: string, files: Map<string, Set<number>>): DiffTarget {
   const raw = line.slice(4).replace(/\t$/, "");
   const target: string = raw.startsWith('"')
     ? JSON.parse(
@@ -28,30 +30,42 @@ function filePath(
         ),
       )
     : raw;
-  const path = target.startsWith("b/") ? target.slice(2) : undefined;
-  if (path && !files.has(path)) files.set(path, new Set());
-  return path;
+  if (target === "/dev/null") return { kind: "deleted" };
+  if (!target.startsWith("b/")) return undefined;
+  const path = target.slice(2);
+  if (!files.has(path)) files.set(path, new Set());
+  return { kind: "file", path };
+}
+
+function targetAdded(
+  target: DiffTarget,
+  files: Map<string, Set<number>>,
+): Set<number> | undefined {
+  if (!target) throw new Error("Unsupported PR diff hunk");
+  return target.kind === "file" ? files.get(target.path) : undefined;
 }
 
 export function addedLines(diff: string): Map<string, Set<number>> {
   const files = new Map<string, Set<number>>();
-  let path: string | undefined;
+  let target: DiffTarget;
+  let inHunk = false;
   let lineNumber = 0;
   let added: Set<number> | undefined;
   for (const line of diff.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      path = undefined;
+      target = undefined;
+      inHunk = false;
       added = undefined;
       continue;
     }
-    if (!added && line.startsWith("+++ ")) {
-      path = filePath(line, files);
+    if (!inHunk && line.startsWith("+++ ")) {
+      target = diffTarget(line, files);
       continue;
     }
     if (line.startsWith("@@ ")) {
-      if (!path) throw new Error("Unsupported PR diff hunk");
+      added = targetAdded(target, files);
       lineNumber = hunkLine(line);
-      added = files.get(path);
+      inHunk = true;
       continue;
     }
     if (added) lineNumber = recordLine(line, lineNumber, added);
