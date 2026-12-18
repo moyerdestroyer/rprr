@@ -57,7 +57,7 @@ test("drafts clear entries that were submitted or deleted on GitHub", async () =
     expect(output).not.toContain("#pullrequestreview");
     expect(output).not.toContain("org/submitted");
     expect(output).toContain(
-      "Cleared 2 drafts that were submitted or deleted on GitHub.",
+      "Cleared 2 drafts that were submitted, deleted, or left on a closed pull request.",
     );
   } finally {
     store.close();
@@ -136,7 +136,7 @@ test("drafts report an empty list after clearing every entry", async () => {
     );
     expect(store.drafts()).toHaveLength(0);
     expect(output).toContain(
-      "Cleared 1 draft that was submitted or deleted on GitHub.",
+      "Cleared 1 draft that was submitted, deleted, or left on a closed pull request.",
     );
     expect(output).toContain("No locally tracked drafts.");
   } finally {
@@ -150,7 +150,10 @@ test("isDraftPending treats a 404 as gone but surfaces other failures", async ()
   const executable = join(directory, "gh");
   const script = `#!/bin/sh
 if [ "$RPRR_TEST_MODE" = ok ]; then
-  printf '%s\\n' "$RPRR_TEST_STATE"
+  case "$2" in
+    */reviews/*) printf '%s\\n' "$RPRR_TEST_STATE" ;;
+    *) printf '%s\\n' "$RPRR_TEST_PR_STATE" ;;
+  esac
 else
   printf '%s\\n' "$RPRR_TEST_ERROR" >&2
   exit 1
@@ -160,13 +163,14 @@ fi
   await chmod(executable, 0o755);
   const source = fileURLToPath(new URL("../src/github.ts", import.meta.url));
   const code = `import { isDraftPending } from ${JSON.stringify(source)}; console.log(JSON.stringify(await isDraftPending("org/repo", 12, 42)));`;
-  async function call(mode: string, state = "", error = "") {
+  async function call(mode: string, state = "", error = "", prState = "open") {
     const child = Bun.spawn([process.execPath, "-e", code], {
       env: {
         ...process.env,
         PATH: `${directory}:${process.env.PATH}`,
         RPRR_TEST_MODE: mode,
         RPRR_TEST_STATE: state,
+        RPRR_TEST_PR_STATE: prState,
         RPRR_TEST_ERROR: error,
       },
       stdout: "pipe",
@@ -182,6 +186,12 @@ fi
   try {
     expect(JSON.parse((await call("ok", "PENDING")).stdout)).toBe(true);
     expect(JSON.parse((await call("ok", "APPROVED")).stdout)).toBe(false);
+    expect(JSON.parse((await call("ok", "PENDING", "", "closed")).stdout)).toBe(
+      false,
+    );
+    const unexpected = await call("ok", "PENDING", "", "merged");
+    expect(unexpected.exitCode).not.toBe(0);
+    expect(unexpected.stderr).toContain("Unexpected pull request state");
     const missing = await call("fail", "", "gh: Not Found (HTTP 404)");
     expect(missing.exitCode).toBe(0);
     expect(JSON.parse(missing.stdout)).toBe(false);

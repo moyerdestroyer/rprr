@@ -69,7 +69,7 @@ function printText(jobs: ReviewJob[], removed: number, unverified: number) {
     removed > 0
       ? `Cleared ${removed} draft${removed === 1 ? "" : "s"} that ${
           removed === 1 ? "was" : "were"
-        } submitted or deleted on GitHub.\n`
+        } submitted, deleted, or left on a closed pull request.\n`
       : "";
   if (!jobs.length) {
     if (cleared) console.log(cleared);

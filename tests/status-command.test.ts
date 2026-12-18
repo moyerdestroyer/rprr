@@ -43,7 +43,7 @@ test("status clears a draft that was submitted or deleted on GitHub", async () =
   const { store, job } = await trackedDraft();
   try {
     expect(await draftStatus(job, store, async () => false)).toBe(
-      "Draft: submitted or deleted on GitHub; cleared from local tracking.",
+      "Draft: submitted, deleted, or left on a closed pull request; cleared from local tracking.",
     );
     expect(store.drafts()).toHaveLength(0);
   } finally {

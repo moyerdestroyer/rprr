@@ -171,10 +171,21 @@ export async function isDraftPending(
   number: number,
   reviewId: number,
 ): Promise<boolean> {
-  const endpoint = `repos/${repository}/pulls/${number}/reviews/${reviewId}`;
+  const pull = `repos/${repository}/pulls/${number}`;
   try {
-    const state = await run(["gh", "api", endpoint, "--jq", ".state"]);
-    return state === "PENDING";
+    // GitHub keeps an unsubmitted review PENDING after the pull request closes.
+    const pullState = await run(["gh", "api", pull, "--jq", ".state"]);
+    if (pullState === "closed") return false;
+    if (pullState !== "open")
+      throw new Error(`Unexpected pull request state: ${pullState}`);
+    const reviewState = await run([
+      "gh",
+      "api",
+      `${pull}/reviews/${reviewId}`,
+      "--jq",
+      ".state",
+    ]);
+    return reviewState === "PENDING";
   } catch (error) {
     // A deleted review and an inaccessible repository both answer 404.
     if (error instanceof Error && /HTTP 404\b/.test(error.message))

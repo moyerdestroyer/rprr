@@ -122,7 +122,7 @@ export async function draftStatus(
   const check = await checkDraft(job, verify);
   if (check.state === "stale" && job.review_id !== null) {
     store.clearDeletedDraft(job.repository, job.pr_number, job.review_id);
-    return "Draft: submitted or deleted on GitHub; cleared from local tracking.";
+    return "Draft: submitted, deleted, or left on a closed pull request; cleared from local tracking.";
   }
   const link = `Draft: ${terminalText(reviewUrl(job))}`;
   return check.state === "unverified"

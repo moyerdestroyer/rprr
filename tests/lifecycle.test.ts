@@ -33,7 +33,7 @@ async function fixture() {
   for (const [name, script] of [
     [
       "gh",
-      '#!/bin/sh\n[ "$1" = auth ] && exit 0\n[ "$1" = api ] && [ -n "$RPRR_TEST_REVIEW_STATE" ] && printf \'%s\\n\' "$RPRR_TEST_REVIEW_STATE" && exit 0\nexit 1\n',
+      '#!/bin/sh\n[ "$1" = auth ] && exit 0\nif [ "$1" = api ] && [ -n "$RPRR_TEST_REVIEW_STATE" ]; then\n  case "$2" in\n    */reviews/*) printf \'%s\\n\' "$RPRR_TEST_REVIEW_STATE" ;;\n    *) printf \'%s\\n\' open ;;\n  esac\n  exit 0\nfi\nexit 1\n',
     ],
     [
       "systemctl",
@@ -333,7 +333,7 @@ test("status checks a tracked draft against GitHub before linking it", async () 
   const submitted = await cli("status", "org/repo#16");
   expect(submitted.code).toBe(0);
   expect(submitted.stdout).toContain(
-    "Draft: submitted or deleted on GitHub; cleared from local tracking.",
+    "Draft: submitted, deleted, or left on a closed pull request; cleared from local tracking.",
   );
   expect(submitted.stdout).not.toContain("/files");
   env.RPRR_TEST_REVIEW_STATE = "PENDING";
