@@ -91,7 +91,7 @@ function proposedConfig(
     },
     github: { trigger: "review-request" },
     review: {
-      timeoutSeconds: current?.review.timeoutSeconds ?? 900,
+      timeoutSeconds: current?.review.timeoutSeconds ?? 2700,
       maxFindings: current?.review.maxFindings ?? 20,
       ...(current?.review.promptFile
         ? { promptFile: current.review.promptFile }

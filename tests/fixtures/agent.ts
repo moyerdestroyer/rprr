@@ -7,6 +7,8 @@ let cwd = "";
 if (process.env.RPRR_TEST_STDERR) console.error(process.env.RPRR_TEST_STDERR);
 
 function echoedReview(received: string): string | undefined {
+  if (process.env.RPRR_TEST_VERDICT && !received.startsWith("/audit"))
+    return process.env.RPRR_TEST_VERDICT;
   const firstLine = received.split("\n")[0] ?? "";
   if (process.env.RPRR_TEST_HOME === "1")
     return JSON.stringify({ summary: process.env.HOME ?? "", findings: [] });
@@ -87,6 +89,27 @@ acp
         summary: `${blocked ? "write blocked" : "write succeeded"}; ${decision.outcome.outcome === "selected" ? decision.outcome.optionId : "cancelled"}`,
         findings: [],
       });
+    if (process.env.RPRR_TEST_VERDICT) {
+      await ctx.client.notify(acp.methods.client.session.update, {
+        sessionId: ctx.params.sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "read-file",
+          kind: "read",
+          title: "private-title",
+          status: "pending",
+          locations: [{ path: join(cwd, "feature.txt") }],
+        },
+      });
+      await ctx.client.notify(acp.methods.client.session.update, {
+        sessionId: ctx.params.sessionId,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "read-file",
+          status: "completed",
+        },
+      });
+    }
     if (process.env.RPRR_TEST_SILENT === "1") {
       await ctx.client.notify(acp.methods.client.session.update, {
         sessionId: ctx.params.sessionId,

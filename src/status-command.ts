@@ -155,6 +155,7 @@ async function inspectJob(
   console.log(
     `Updated: ${terminalText(job.completed_at ?? job.started_at ?? "unknown")}`,
   );
+  if (job.progress) console.log(wrapText(job.progress, 76).join("\n"));
   if (job.review_state === "PENDING")
     console.log(await draftStatus(job, store, verify));
   if (job.error) console.log(`\n${wrapText(job.error, 76).join("\n")}`);

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { changeManifest } from "../src/change-manifest.ts";
 import { addedLines } from "../src/diff.ts";
 import { diffScope } from "../src/diff-scope.ts";
 import {
@@ -93,4 +94,38 @@ test("exclusions cover both sides of renames and treat special filenames literal
   expect(diffScope("", []).changedFiles).toEqual([]);
   expect(() => diffScope("M\0", [])).toThrow("Invalid Git");
   expect(() => diffScope("R100\0old\0", [])).toThrow("Invalid Git rename");
+});
+
+test("change manifest preserves Git status, exclusions, omissions and current chunk priority", () => {
+  const { changes } = diffScope(
+    "A\0a\0M\0b\0D\0c\0T\0d\0R090\0old\0new\0C100\0source\0copy\0R100\0secret.map\0hidden\0",
+    ["**/*.map"],
+  );
+  expect(changes).toEqual([
+    { path: "a", status: "added" },
+    { path: "b", status: "modified" },
+    { path: "c", status: "deleted" },
+    { path: "d", status: "type-changed" },
+    { path: "new", status: "renamed", previousPath: "old" },
+    { path: "copy", status: "copied", previousPath: "source" },
+  ]);
+  const large = Array.from({ length: 1000 }, (_, i) => ({
+    path: `文件-${i}`,
+    status: "modified",
+  }));
+  const manifest = changeManifest(
+    [...changes, ...large, { path: "code.ts", status: "added" }],
+    new Set(["b"]),
+    header + first,
+  );
+  expect(manifest.changes[0]?.path).toBe("code.ts");
+  expect(manifest.changes).toContainEqual({
+    path: "b",
+    status: "modified",
+    omitted: true,
+  });
+  expect(manifest.omittedEntries).toBe(1007 - manifest.changes.length);
+  expect(Buffer.byteLength(JSON.stringify(manifest))).toBeLessThanOrEqual(
+    16384,
+  );
 });

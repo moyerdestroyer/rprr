@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { DiffCollector } from "./diff-collect.ts";
-import { diffScope } from "./diff-scope.ts";
+import { type Change, diffScope } from "./diff-scope.ts";
 import { runCommand } from "./process.ts";
 import { reviewLink } from "./review-link.ts";
 
@@ -202,6 +202,7 @@ export async function checkoutPullRequest(
 ): Promise<{
   path: string;
   diff: string;
+  changes: Change[];
   changedFiles: string[];
   excludedFiles: string[];
   omittedFiles: string[];
@@ -257,7 +258,7 @@ export async function checkoutPullRequest(
       path,
       timeoutMs,
     );
-    const { changedFiles, excludedFiles, excludedPaths } = diffScope(
+    const { changes, changedFiles, excludedFiles, excludedPaths } = diffScope(
       names,
       excludePaths,
     );
@@ -286,6 +287,7 @@ export async function checkoutPullRequest(
     return {
       path,
       diff,
+      changes,
       changedFiles,
       excludedFiles,
       omittedFiles,

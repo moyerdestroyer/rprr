@@ -1,7 +1,22 @@
+const statuses: Record<string, string> = {
+  A: "added",
+  M: "modified",
+  D: "deleted",
+  R: "renamed",
+  C: "copied",
+  T: "type-changed",
+  U: "unmerged",
+  X: "unknown",
+  B: "broken",
+};
+
+export type Change = { path: string; status: string; previousPath?: string };
+
 export function diffScope(names: string, excludePaths: string[]) {
   const fields = names.split("\0");
   if (fields.pop() !== "") throw new Error("Invalid Git file list");
   const patterns = excludePaths.map((pattern) => new Bun.Glob(pattern));
+  const changes: Change[] = [];
   const changedFiles: string[] = [];
   const excludedFiles: string[] = [];
   const excludedPaths: string[] = [];
@@ -21,11 +36,22 @@ export function diffScope(names: string, excludePaths: string[]) {
       excludedFiles.push(destination);
       // Exclude both sides so Git cannot turn an excluded rename into a deletion.
       excludedPaths.push(source, destination);
+    } else {
+      changes.push(changeEntry(status, source, destination));
     }
   }
   return {
+    changes,
     changedFiles,
     excludedFiles,
     excludedPaths: [...new Set(excludedPaths)],
+  };
+}
+
+function changeEntry(status: string, source: string, path: string): Change {
+  return {
+    path,
+    status: statuses[status.charAt(0)] ?? "unknown",
+    ...(source !== path ? { previousPath: source } : {}),
   };
 }

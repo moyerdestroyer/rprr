@@ -94,6 +94,16 @@ test("repeatable setup and service lifecycle stay inside an isolated home", asyn
   expect((await cli("setup", "--skip-agent-probe")).stdout).toContain(
     "Configuration unchanged",
   );
+  expect(JSON.parse(await readFile(config, "utf8")).review.timeoutSeconds).toBe(
+    2700,
+  );
+  expect(
+    (await cli("config", "set", "review.timeoutSeconds", "900")).code,
+  ).toBe(0);
+  expect((await cli("setup", "--skip-agent-probe")).code).toBe(0);
+  expect(JSON.parse(await readFile(config, "utf8")).review.timeoutSeconds).toBe(
+    900,
+  );
   expect((await cli("service", "install")).code).toBe(0);
   const unit = await readFile(
     join(env.XDG_CONFIG_HOME, "systemd", "user", "rprr.service"),
@@ -523,4 +533,26 @@ test("healthy status distinguishes ready and actively reviewing", async () => {
   expect(reviewing.stdout).toContain("RPRR / Reviewing");
   expect(reviewing.stdout).toContain("1 reviewing");
   expect(reviewing.stdout).toContain("(running)");
+});
+
+test("status shows active polling progress and its final summary", async () => {
+  const { env, cli } = await fixture();
+  const store = await ReviewStore.open(
+    join(env.XDG_STATE_HOME, "rprr", "reviews.sqlite"),
+  );
+  try {
+    const claim = store.claim("org/repo", 1, "head", "ryan", 2700);
+    if (!claim) throw new Error("missing claim");
+    store.recordProgress(claim, "Discovery · chunk 1/2");
+    expect((await cli("status", "org/repo#1")).stdout).toContain(
+      "Discovery · chunk 1/2",
+    );
+    store.recordProgress(claim, "Review complete · 3m 12s elapsed");
+    store.complete(claim, 3);
+    expect((await cli("status", "org/repo#1")).stdout).toContain(
+      "3m 12s elapsed",
+    );
+  } finally {
+    store.close();
+  }
 });

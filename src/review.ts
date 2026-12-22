@@ -10,6 +10,7 @@ import { reviewInstructions } from "./prompt.ts";
 import { postReview } from "./publish.ts";
 import { reviewChunks } from "./review-chunks.ts";
 import { planReview } from "./review-plan.ts";
+import { ReviewProgress } from "./review-progress.ts";
 
 async function checkoutForReview(pr: PullRequest, config: Config) {
   return checkoutPullRequest(
@@ -28,6 +29,7 @@ export async function reviewPullRequest(
   mode: ReviewMode = "draft",
   beforePost?: (pr: PullRequest) => Promise<void>,
   onDraftDeleted?: (pr: PullRequest, reviewId: number) => Promise<void>,
+  onProgress?: (line: string) => void,
 ): Promise<{
   url: string;
   repository: string;
@@ -35,6 +37,8 @@ export async function reviewPullRequest(
   head: string;
   base: string;
   review: Review;
+  metrics: ReturnType<ReviewProgress["finish"]>;
+  verification?: Awaited<ReturnType<typeof reviewChunks>>["verification"];
   coverage: {
     changedFiles: string[];
     excludedFiles: string[];
@@ -44,19 +48,28 @@ export async function reviewPullRequest(
   postedReview?: RemoteReview;
 }> {
   const pr = await loadPullRequest(selector);
-  const checkout = await checkoutForReview(pr, config);
+  const progress = new ReviewProgress((line) => {
+    console.error(`[rprr ${pr.repository}#${pr.number}] ${line}`);
+    onProgress?.(line);
+  });
+  let checkout: Awaited<ReturnType<typeof checkoutForReview>> | undefined;
   try {
+    checkout = await checkoutForReview(pr, config);
     const plan = planReview(checkout.diff, config.review);
+    progress.checkoutDone(checkout.changedFiles.length);
     const omittedFiles = [...checkout.omittedFiles, ...plan.omittedFiles];
     const instructions = await reviewInstructions(config);
-    const review = await reviewChunks(
+    const { verification, ...review } = await reviewChunks(
       pr,
-      { ...checkout, omittedFiles },
+      { ...checkout, omittedFiles, progress },
       plan.chunks,
       config,
       instructions.text,
     );
-    if (mode !== "dry-run") await beforePost?.(pr);
+    if (mode !== "dry-run") {
+      progress.publishing();
+      await beforePost?.(pr);
+    }
     const postedReview =
       mode !== "dry-run"
         ? await postReview(
@@ -68,12 +81,14 @@ export async function reviewPullRequest(
           )
         : undefined;
     return {
+      metrics: progress.finish(verification),
       url: pr.url,
       repository: pr.repository,
       number: pr.number,
       head: pr.headRefOid,
       base: pr.baseRefOid,
       review,
+      ...(mode === "dry-run" ? { verification } : {}),
       coverage: {
         changedFiles: checkout.changedFiles,
         excludedFiles: checkout.excludedFiles,
@@ -82,7 +97,10 @@ export async function reviewPullRequest(
       },
       ...(postedReview ? { postedReview } : {}),
     };
+  } catch (error) {
+    progress.finish();
+    throw error;
   } finally {
-    await checkout.cleanup();
+    await checkout?.cleanup();
   }
 }

@@ -8,6 +8,22 @@ Ryan's PR Reviewer is a local-first CLI for reviewing GitHub pull requests throu
 
 RPRR checks out a pull request at its observed head and asks an ACP agent to review it in a disposable checkout. `review` creates a pending GitHub review by default. `review --publish` submits an existing draft or posts a new non-approving `COMMENT` review; `review --dry-run` previews without posting. `poll` creates drafts for direct review requests, and `drafts` lists locally tracked pending reviews.
 
+## How reviews work
+
+The built-in reviewer traces changed behavior through callers, tests and safeguards. Each diff chunk gets a list of changed paths and Git statuses to help the agent investigate related changes across files. The list excludes paths matched by `review.excludePaths`, marks files omitted for size and prioritizes the current chunk within 16 KiB. If the agent rejects the prompt size, RPRR retries without the list before splitting the discovery diff.
+
+RPRR validates inline locations and removes identical candidates. For each chunk with remaining candidates, it starts a fresh session with the same agent to challenge them together. Custom prompts and skills apply to discovery only. Verification is automatic and uses built-in instructions. Chunks with no candidates need no second session.
+
+Only confirmed findings are eligible for publication. RPRR sorts them by severity and applies `review.maxFindings` to the combined result. Discovery and verification share the `review.timeoutSeconds` deadline, which defaults to 45 minutes on new installations. Existing configurations keep their timeout. Run `rprr config set review.timeoutSeconds 2700` to update one. If verification fails, times out or leaves a candidate without a valid verdict, RPRR stops before posting. Submitting an existing current draft with `--publish` does not regenerate it.
+
+### Review progress
+
+During `review` and `poll`, RPRR writes progress to stderr when the stage or chunk changes and every 30 seconds. For a scheduled review, `rprr status OWNER/REPO#123` shows the latest update or final summary. Follow the full service log with `journalctl --user -fu rprr.service`.
+
+Newly generated reviews include a `metrics` object in the `review` command's JSON output on stdout. It reports elapsed time, checkout, discovery, verification and publication times in milliseconds, file and tool counts, and verification totals. Tool calls count distinct IDs per ACP session. Files read count unique locations the agent reports for completed reads. Agents that omit locations or tool events can undercount both. Progress and metrics stay local.
+
+To inspect a review locally, run `rprr review PR --dry-run`. The JSON includes the proposed review and a separate `verification` object with candidate counts, original findings, verdicts and reasons. Counts cover all unique candidates before the final limit. Only the review goes to GitHub when you create a draft or publish. To compare quality across versions, use the same agent, PR head and base, then check known defects, false positives and elapsed time. Inspect refuted and insufficient-evidence verdicts for real defects the verifier may have dismissed.
+
 ## Requirements
 
 - Linux
@@ -76,7 +92,7 @@ Example configuration:
   },
   "github": { "trigger": "review-request" },
   "review": {
-    "timeoutSeconds": 900,
+    "timeoutSeconds": 2700,
     "maxFindings": 20,
     "excludePaths": ["**/*.map", "**/dist/**"]
   }

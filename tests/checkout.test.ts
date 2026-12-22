@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("checkout diff excludes unrelated base branch changes", async () => {
+test("CLI verifies only PR changes and blocks posting on invalid verdicts", async () => {
   const root = await mkdtemp(join(tmpdir(), "rprr-diff-test-"));
   const source = join(root, "source");
   const bin = join(root, "bin");
@@ -36,6 +36,11 @@ test("checkout diff excludes unrelated base branch changes", async () => {
       `#!/bin/sh
 if [ "$1" = repo ]; then
   git clone -q "$RPRR_SOURCE" "$4"
+elif [ "$2" = view ]; then
+  echo "$RPRR_PR"
+elif [ "$1" = api ]; then
+  touch "$RPRR_API"
+  exit 1
 elif [ "$1" = pr ]; then
   git checkout -q --detach "$RPRR_HEAD"
 else
@@ -76,7 +81,106 @@ fi
     const diff = JSON.parse(stdout) as string;
     expect(diff).toContain("+feature");
     expect(diff).not.toContain("base.txt");
+    await checkVerification(root, bin, source, pr);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+async function checkVerification(
+  root: string,
+  bin: string,
+  source: string,
+  pr: { headRefOid: string },
+) {
+  const dir = join(root, "rprr");
+  await mkdir(dir);
+  await writeFile(
+    join(dir, "config.json"),
+    JSON.stringify({
+      agent: {
+        command: process.execPath,
+        args: [join(import.meta.dir, "fixtures/agent.ts")],
+      },
+      github: { trigger: "review-request" },
+      review: { timeoutSeconds: 10, maxFindings: 2, skill: "audit" },
+    }),
+  );
+  const api = join(root, "api");
+  async function review(dry: boolean) {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        join(import.meta.dir, "../bin/rprr.ts"),
+        "review",
+        "1",
+        ...(dry ? ["--dry-run"] : []),
+      ],
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          XDG_CONFIG_HOME: root,
+          RPRR_PR: JSON.stringify(pr),
+          RPRR_SOURCE: source,
+          RPRR_HEAD: pr.headRefOid,
+          RPRR_API: api,
+          RPRR_TEST_RESPONSE: JSON.stringify({
+            summary: "Unverified claim",
+            findings: [
+              {
+                file: "feature.txt",
+                line: 1,
+                severity: "low",
+                title: "Issue",
+                message: "Evidence",
+              },
+            ],
+          }),
+          RPRR_TEST_VERDICT: dry
+            ? JSON.stringify({
+                verdicts: [{ id: "f1", verdict: "refuted", reason: "Guarded" }],
+              })
+            : "bad json",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    return {
+      stdout: await new Response(child.stdout).text(),
+      stderr: await new Response(child.stderr).text(),
+      code: await child.exited,
+    };
+  }
+  const dry = await review(true);
+  expect(dry.stderr).toContain("[rprr org/repo#1] Discovery · chunk 1/1");
+  expect(dry.stderr).toContain("Verification · chunk 1/1");
+  expect(dry.stderr).toContain("Review complete");
+  expect(dry.stderr).toContain("tool calls 2 · files read 1");
+  expect(dry.stderr).not.toContain("private-title");
+  expect(dry.code).toBe(0);
+  const result = JSON.parse(dry.stdout);
+  expect(result.metrics).toMatchObject({
+    toolCalls: 2,
+    filesRead: 1,
+    changedFiles: 1,
+    candidates: 1,
+    confirmed: 0,
+    refuted: 1,
+    insufficientEvidence: 0,
+    publicationMs: 0,
+  });
+  expect(result.metrics.discoveryMs).toBeGreaterThan(0);
+  expect(result.metrics.verificationMs).toBeGreaterThan(0);
+  expect(result.metrics.elapsedMs).toBeGreaterThan(result.metrics.discoveryMs);
+  expect(result.review).not.toHaveProperty("metrics");
+  expect(result.verification.refuted).toBe(1);
+  expect(result.review.findings).toEqual([]);
+  expect(JSON.stringify(result.review)).not.toContain("Unverified claim");
+  const draft = await review(false);
+  expect(draft.code).toBe(1);
+  expect(draft.stderr).toContain("Failed during verification");
+  expect(draft.stderr).toContain("valid verification JSON");
+  expect(await Bun.file(api).exists()).toBe(false);
+}

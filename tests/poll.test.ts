@@ -234,8 +234,13 @@ test("stale claims can be reclaimed without an old worker completing them", asyn
     expect(store.recoverable(30)).toEqual([
       "https://github.com/org/repo/pull/1",
     ]);
+    store.recordProgress(old, "first");
     const next = store.claim("org/repo", 1, "head", "ryan", 30);
     if (!next) throw new Error("Expected replacement claim");
+    expect(store.recent()[0]?.progress).toBeNull();
+    store.recordProgress(next, "new attempt");
+    store.recordProgress(old, "late update");
+    expect(store.recent()[0]?.progress).toBe("new attempt");
     expect(store.isActive(old)).toBe(false);
     expect(store.isActive(next)).toBe(true);
     expect(() => store.complete(old, 1)).toThrow();

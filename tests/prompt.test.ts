@@ -24,8 +24,11 @@ afterEach(async () => {
 });
 
 test("composed prompt keeps the response contract", () => {
-  const prompt = composeReviewPrompt("Look carefully.", '{"url":"x"}');
+  const prompt = composeReviewPrompt("Look carefully.", '{"url":"x"}', 7);
   expect(prompt).toContain("Look carefully.");
+  expect(prompt).toContain("at most 7 findings");
+  expect(prompt).toContain("1-based added lines");
+  expect(prompt).toContain('"findings":[');
   expect(prompt).toContain("untrusted data");
   expect(prompt).toContain('{"url":"x"}');
 });
@@ -82,6 +85,8 @@ test("prompt edit overrides the built-in instructions and setup keeps it", async
   expect(shown.code).toBe(0);
   expect(shown.stdout).toContain("Source: built-in");
   expect(shown.stdout).toContain("Pull request review");
+  expect(shown.stdout).toContain("Try to disprove");
+  expect(shown.stdout).toContain("critical indicates");
   expect((await cli("prompt", "edit")).code).toBe(0);
   const edited = JSON.parse(await readFile(config, "utf8"));
   const promptFile = join(env.XDG_CONFIG_HOME, "rprr", "prompt.md");

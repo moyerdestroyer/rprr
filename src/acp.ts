@@ -6,6 +6,7 @@ import type { Config } from "./config.ts";
 import { parseReview } from "./findings.ts";
 import { ProcessTimeoutError, withProcessTimeout } from "./process.ts";
 import { reviewSkill } from "./prompt.ts";
+import { parseVerdicts } from "./verification.ts";
 
 export type AdvertisedCommand = { name: string; description: string };
 
@@ -63,6 +64,7 @@ function agentEnvironment(config: Config["agent"]): NodeJS.ProcessEnv {
 }
 
 type AgentTurn = {
+  onTool?: (event: acp.ToolCallUpdate) => void;
   response: string;
   commands: AdvertisedCommand[];
   thoughts: string;
@@ -173,11 +175,15 @@ function recordUpdate(turn: AgentTurn, update: object): void {
   note(turn, kind);
 }
 
-function parsedReview(text: string): string | undefined {
+function parsedResponse(
+  text: string,
+  verification: boolean,
+): string | undefined {
   const body = text.trim();
   if (!body) return undefined;
   try {
-    parseReview(body, Number.MAX_SAFE_INTEGER);
+    if (verification) parseVerdicts(body);
+    else parseReview(body, Number.MAX_SAFE_INTEGER);
     return body;
   } catch {
     return undefined;
@@ -212,7 +218,13 @@ function clientSession(child: ReturnType<typeof spawn>, turn: AgentTurn) {
       permission(ctx.params),
     )
     .onNotification(acp.methods.client.session.update, (ctx) => {
-      recordUpdate(turn, ctx.params.update);
+      const { update } = ctx.params;
+      if (
+        update.sessionUpdate === "tool_call" ||
+        update.sessionUpdate === "tool_call_update"
+      )
+        turn.onTool?.(update);
+      recordUpdate(turn, update);
     });
   return { stream, app };
 }
@@ -228,6 +240,7 @@ async function promptTurn(
   turn: AgentTurn,
   sessionId: string,
   text: string,
+  verification: boolean,
 ): Promise<string | undefined> {
   if (turn.response.trim())
     note(turn, `earlier reply: ${turn.response.trim().slice(0, 1_500)}`);
@@ -240,7 +253,10 @@ async function promptTurn(
     throw new Error(
       `ACP agent stopped: ${result.stopReason}${turn.trace.trim() ? `\n${turn.trace.trim()}` : ""}`,
     );
-  return parsedReview(turn.response);
+  return (
+    parsedResponse(turn.response, verification) ??
+    (verification ? undefined : parsedResponse(turn.thoughts, false))
+  );
 }
 
 async function exchange(
@@ -248,8 +264,11 @@ async function exchange(
   cwd: string,
   prompt: string,
   skill: string | undefined,
+  verification: boolean,
+  onTool: AgentTurn["onTool"],
 ): Promise<string> {
   const turn: AgentTurn = {
+    onTool,
     response: "",
     commands: [],
     thoughts: "",
@@ -272,20 +291,24 @@ async function exchange(
     if (skill) assertAdvertisedSkill(skill, turn.commands);
     const prompts = [
       skill ? `/${skill}\n${prompt}` : prompt,
-      'Complete the review now. Return only a JSON object with "summary" and "findings". Do not narrate progress.',
+      verification
+        ? 'Complete verification now. Return only JSON with "verdicts", one id, verdict and reason per candidate.'
+        : 'Complete the review now. Return only a JSON object with "summary" and "findings". Do not narrate progress.',
     ];
     for (const text of prompts) {
-      review =
-        (await promptTurn(
-          ctx.request.bind(ctx),
-          turn,
-          session.sessionId,
-          text,
-        )) ?? parsedReview(turn.thoughts);
+      review = await promptTurn(
+        ctx.request.bind(ctx),
+        turn,
+        session.sessionId,
+        text,
+        verification,
+      );
       if (review) return;
     }
   });
   if (review) return review;
+  if (verification)
+    throw new Error("Agent did not return valid verification JSON");
   throw reviewFailure(turn);
 }
 
@@ -330,9 +353,11 @@ export async function runAgent(
   prompt: string,
   timeoutSeconds: number,
   skill?: string,
+  verification = false,
+  onTool?: AgentTurn["onTool"],
 ): Promise<string> {
   return withAgent(config, cwd, timeoutSeconds, (child) =>
-    exchange(child, cwd, prompt, reviewSkill(skill)),
+    exchange(child, cwd, prompt, reviewSkill(skill), verification, onTool),
   );
 }
 

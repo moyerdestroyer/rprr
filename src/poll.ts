@@ -52,6 +52,7 @@ async function createDraft(
     async (observed, reviewId) => {
       store.clearDeletedDraft(observed.repository, observed.number, reviewId);
     },
+    (line) => store.recordProgress(claim, line),
   );
   return result.postedReview;
 }

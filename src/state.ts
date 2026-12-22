@@ -27,6 +27,8 @@ export async function initializeState(path = appPaths().state): Promise<void> {
     const columns = db.query("PRAGMA table_info(reviews)").all() as Array<{
       name: string;
     }>;
+    if (!columns.some((column) => column.name === "progress"))
+      db.exec("ALTER TABLE reviews ADD COLUMN progress TEXT");
     if (!columns.some((column) => column.name === "attempt_id"))
       db.exec("ALTER TABLE reviews ADD COLUMN attempt_id TEXT");
     if (!columns.some((column) => column.name === "review_state"))
@@ -61,6 +63,7 @@ export type ReviewJob = {
   head_sha: string;
   base_sha: string | null;
   status: "pending" | "running" | "completed" | "failed" | "blocked";
+  progress?: string | null;
   started_at: string | null;
   completed_at: string | null;
   review_id: number | null;
@@ -116,6 +119,7 @@ export class ReviewStore {
           request_identity = excluded.request_identity,
           attempt_id = excluded.attempt_id,
           completed_at = NULL,
+          progress = NULL,
           error = NULL,
           blocked_key = NULL
         WHERE reviews.status = 'pending'
@@ -140,6 +144,18 @@ export class ReviewStore {
         stale,
       ) as { id: number } | null;
     return row ? { id: row.id, attemptId } : undefined;
+  }
+
+  recordProgress(claim: { id: number; attemptId: string }, line: string): void {
+    try {
+      this.db
+        .query(
+          "UPDATE reviews SET progress = ? WHERE id = ? AND attempt_id = ? AND status = 'running'",
+        )
+        .run(line, claim.id, claim.attemptId);
+    } catch {
+      // A busy status database must not interrupt a review or publication.
+    }
   }
 
   isActive(claim: { id: number; attemptId: string }): boolean {
@@ -195,7 +211,7 @@ export class ReviewStore {
   recent(limit = 20): ReviewJob[] {
     return this.db
       .query(
-        "SELECT id, repository, pr_number, head_sha, base_sha, CASE WHEN blocked_key IS NOT NULL THEN 'blocked' ELSE status END AS status, started_at, completed_at, published_review_id AS review_id, review_state, error FROM reviews ORDER BY id DESC LIMIT ?",
+        "SELECT id, repository, pr_number, head_sha, base_sha, CASE WHEN blocked_key IS NOT NULL THEN 'blocked' ELSE status END AS status, started_at, completed_at, published_review_id AS review_id, review_state, progress, error FROM reviews ORDER BY id DESC LIMIT ?",
       )
       .all(limit) as ReviewJob[];
   }
@@ -203,7 +219,7 @@ export class ReviewStore {
   drafts(): ReviewJob[] {
     return this.db
       .query(
-        "SELECT id, repository, pr_number, head_sha, base_sha, CASE WHEN blocked_key IS NOT NULL THEN 'blocked' ELSE status END AS status, started_at, completed_at, published_review_id AS review_id, review_state, error FROM reviews WHERE review_state = 'PENDING' ORDER BY id DESC",
+        "SELECT id, repository, pr_number, head_sha, base_sha, CASE WHEN blocked_key IS NOT NULL THEN 'blocked' ELSE status END AS status, started_at, completed_at, published_review_id AS review_id, review_state, progress, error FROM reviews WHERE review_state = 'PENDING' ORDER BY id DESC",
       )
       .all() as ReviewJob[];
   }
@@ -213,7 +229,7 @@ export class ReviewStore {
       .query(`
         SELECT id, repository, pr_number, head_sha, base_sha,
           CASE WHEN blocked_key IS NOT NULL THEN 'blocked' ELSE status END AS status,
-          started_at, completed_at, published_review_id AS review_id, review_state, error
+          started_at, completed_at, published_review_id AS review_id, review_state, progress, error
         FROM reviews WHERE id IN (
           SELECT id FROM (
             SELECT id, ROW_NUMBER() OVER (
@@ -241,6 +257,7 @@ export class ReviewStore {
         VALUES (?, ?, ?, ?, 'completed', ?, ?, ?)
         ON CONFLICT (repository, pr_number, head_sha) DO UPDATE SET
           status = 'completed', completed_at = excluded.completed_at,
+          progress = CASE WHEN reviews.published_review_id = excluded.published_review_id THEN reviews.progress END,
           published_review_id = excluded.published_review_id,
           review_state = excluded.review_state, base_sha = excluded.base_sha, error = NULL, blocked_key = NULL
         WHERE reviews.status != 'running'
