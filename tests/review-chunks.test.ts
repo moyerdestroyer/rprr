@@ -26,6 +26,7 @@ const pr: PullRequest = {
   title: "Test",
   body: "Test",
   state: "OPEN",
+  author: "author",
   headRefOid: "a".repeat(40),
   baseRefOid: "b".repeat(40),
 };

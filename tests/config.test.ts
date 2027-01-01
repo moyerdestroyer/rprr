@@ -102,6 +102,31 @@ test("existing review databases gain the claim token column", async () => {
   }
 });
 
+test("poll ignore lists are validated", () => {
+  const github = {
+    trigger: "review-request" as const,
+    ignoreAuthors: ["lonerockpoint-bot", "dependabot[bot]"],
+    ignoreRepositories: ["wpcomvip/fedpointusa"],
+    ignorePullRequests: [
+      "wpcomvip/fedpointusa#251",
+      "https://github.com/org/repo/pull/12",
+    ],
+  };
+  expect(validateConfig({ ...sampleConfig, github }).github).toEqual(github);
+  for (const invalid of [
+    { ignoreAuthors: [""] },
+    { ignoreRepositories: ["fedpointusa"] },
+    { ignorePullRequests: ["12"] },
+    { ignorePullRequests: ["org/repo"] },
+  ])
+    expect(() =>
+      validateConfig({
+        ...sampleConfig,
+        github: { trigger: "review-request", ...invalid },
+      }),
+    ).toThrow();
+});
+
 test("review budgets and exclusion patterns are validated", () => {
   const review = {
     ...sampleConfig.review,

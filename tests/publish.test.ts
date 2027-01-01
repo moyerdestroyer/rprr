@@ -44,6 +44,7 @@ const pr: PullRequest = {
   title: "Change",
   state: "OPEN",
   body: null,
+  author: "author",
   headRefOid: "a".repeat(40),
   baseRefOid: "b".repeat(40),
 };
@@ -147,6 +148,7 @@ fi
     title: pr.title,
     state: pr.state,
     body: pr.body,
+    author: pr.author,
     headRefOid: pr.headRefOid,
     baseRefOid: pr.baseRefOid,
   };
@@ -264,6 +266,7 @@ fi
     title: pr.title,
     state: pr.state,
     body: pr.body,
+    author: pr.author,
     headRefOid: pr.headRefOid,
     baseRefOid: pr.baseRefOid,
   };

@@ -90,7 +90,12 @@ Example configuration:
     "command": "/home/you/.local/bin/your-acp-agent",
     "args": ["acp"]
   },
-  "github": { "trigger": "review-request" },
+  "github": {
+    "trigger": "review-request",
+    "ignoreAuthors": ["lonerockpoint-bot"],
+    "ignoreRepositories": ["OWNER/REPO"],
+    "ignorePullRequests": ["OWNER/REPO#123"]
+  },
   "review": {
     "timeoutSeconds": 2700,
     "maxFindings": 20,
@@ -108,7 +113,7 @@ Mutable data follows XDG paths. `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `XDG_CA
 | Review state    | `~/.local/state/rprr/reviews.sqlite` |
 | Reserved cache  | `~/.cache/rprr/`                     |
 
-Polling finds open PRs that currently request a review from the signed-in `gh` user, including requests made before RPRR was installed. It creates a pending GitHub review, with draft inline comments, for each new PR head. A pending review is not submitted publicly until you run `rprr review PR --publish` or submit it on GitHub. `--publish` also posts a new review directly when no draft exists; it never approves or requests changes. Before posting, RPRR rechecks the PR head and base and validates inline locations. Polling records one claim per repository, PR, and head in SQLite, retries failures, and reconciles reviews after interrupted runs. It handles direct requests, not team review requests.
+Polling finds open PRs that currently request a review from the signed-in `gh` user, including requests made before RPRR was installed. `github.ignoreAuthors`, `github.ignoreRepositories`, and `github.ignorePullRequests` skip matching requests during `poll`. Author and repository matches ignore case. Pull request entries accept `OWNER/REPO#NUMBER` or a GitHub pull request URL. Set a list with `rprr config set github.ignoreAuthors '["lonerockpoint-bot"]'`, and clear it with an empty value. `rprr review` still reviews a named PR, including one that poll skips. It creates a pending GitHub review, with draft inline comments, for each new PR head. A pending review is not submitted publicly until you run `rprr review PR --publish` or submit it on GitHub. `--publish` also posts a new review directly when no draft exists; it never approves or requests changes. Before posting, RPRR rechecks the PR head and base and validates inline locations. Polling records one claim per repository, PR, and head in SQLite, retries failures, and reconciles reviews after interrupted runs. It handles direct requests, not team review requests.
 
 Reviews use the PR's three-dot diff, so updates to the base branch do not appear as changes introduced by the PR. RPRR records the reviewed base commit in new drafts. If the base changes, it generates and validates a fresh review before replacing its pending draft. Older RPRR drafts without base metadata are refreshed once. Replacement removes edits made to that pending draft on GitHub; submitted reviews are not deleted. A failed replacement can be retried with `rprr review` or the next poll.
 

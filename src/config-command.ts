@@ -34,7 +34,13 @@ function valueFor(key: string, raw: string): unknown {
       throw new Error(`${key} must be a positive integer`);
     return Number(raw);
   }
-  if (key === "agent.args" || key === "review.excludePaths")
+  if (
+    key === "agent.args" ||
+    key === "review.excludePaths" ||
+    key === "github.ignoreAuthors" ||
+    key === "github.ignoreRepositories" ||
+    key === "github.ignorePullRequests"
+  )
     return JSON.parse(raw);
   if (key === "agent.command" || key === "review.promptFile") return raw;
   if (key === "review.skill") return reviewSkill(raw);
@@ -50,6 +56,24 @@ function withoutReviewField(
   return validateConfig({ ...config, review });
 }
 
+function githubIgnoreField(
+  key: string,
+): "ignoreAuthors" | "ignoreRepositories" | "ignorePullRequests" | undefined {
+  if (key === "github.ignoreAuthors") return "ignoreAuthors";
+  if (key === "github.ignoreRepositories") return "ignoreRepositories";
+  if (key === "github.ignorePullRequests") return "ignorePullRequests";
+  return undefined;
+}
+
+function withoutGithubIgnore(
+  config: Config,
+  field: "ignoreAuthors" | "ignoreRepositories" | "ignorePullRequests",
+): Config {
+  const github = { ...config.github };
+  delete github[field];
+  return validateConfig({ ...config, github });
+}
+
 async function changed(
   config: Config,
   key: string,
@@ -63,12 +87,20 @@ async function changed(
     if (raw === "") return withoutReviewField(config, "skill");
     reviewSkill(raw);
   }
+  const ignoreField = githubIgnoreField(key);
+  if (raw === "" && ignoreField)
+    return withoutGithubIgnore(config, ignoreField);
   const value = valueFor(key, raw);
   const [section, field] = key.split(".");
   if (section === "agent")
     return validateConfig({
       ...config,
       agent: { ...config.agent, [field ?? ""]: value },
+    });
+  if (section === "github")
+    return validateConfig({
+      ...config,
+      github: { ...config.github, [field ?? ""]: value },
     });
   return validateConfig({
     ...config,

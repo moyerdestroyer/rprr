@@ -10,7 +10,10 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { parseIgnoredPullRequest } from "./ignore.ts";
 
+const ignoreName = z.string().min(1).max(200);
+const ignoreList = z.array(ignoreName).max(100);
 const configSchema = z.strictObject({
   schemaVersion: z.literal(1).default(1),
   agent: z.strictObject({
@@ -18,7 +21,29 @@ const configSchema = z.strictObject({
     args: z.array(z.string()),
     env: z.record(z.string(), z.string()).optional(),
   }),
-  github: z.strictObject({ trigger: z.literal("review-request") }),
+  github: z.strictObject({
+    trigger: z.literal("review-request"),
+    ignoreAuthors: ignoreList.optional(),
+    ignoreRepositories: z
+      .array(z.string().regex(/^[^/\s]+\/[^/\s]+$/))
+      .max(100)
+      .optional(),
+    ignorePullRequests: ignoreList
+      .superRefine((values, context) => {
+        for (const [index, value] of values.entries()) {
+          try {
+            parseIgnoredPullRequest(value);
+          } catch (error) {
+            context.addIssue({
+              code: "custom",
+              path: [index],
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      })
+      .optional(),
+  }),
   review: z
     .strictObject({
       publish: z.boolean().optional(),

@@ -1,6 +1,6 @@
 # Local scheduling
 
-`rprr poll` makes one pass and exits. It uses the authenticated `gh` user and creates a pending review for each open PR with a direct review request, including requests that predate installation. Finish `rprr setup`, verify `rprr doctor --deep`, and run `rprr poll` once manually before scheduling it. Check `rprr drafts` or `rprr status` afterward.
+`rprr poll` makes one pass and exits. It uses the authenticated `gh` user and creates a pending review for each open PR with a direct review request, including requests that predate installation. Requests matched by `github.ignoreAuthors`, `github.ignoreRepositories`, or `github.ignorePullRequests` are skipped; `rprr review` can still review those PRs by name. Finish `rprr setup`, verify `rprr doctor --deep`, and run `rprr poll` once manually before scheduling it. Check `rprr drafts` or `rprr status` afterward.
 
 ## systemd user timer (Linux)
 

@@ -89,7 +89,18 @@ function proposedConfig(
         ? { env: current.agent.env }
         : {}),
     },
-    github: { trigger: "review-request" },
+    github: {
+      trigger: "review-request",
+      ...(current?.github.ignoreAuthors
+        ? { ignoreAuthors: current.github.ignoreAuthors }
+        : {}),
+      ...(current?.github.ignoreRepositories
+        ? { ignoreRepositories: current.github.ignoreRepositories }
+        : {}),
+      ...(current?.github.ignorePullRequests
+        ? { ignorePullRequests: current.github.ignorePullRequests }
+        : {}),
+    },
     review: {
       timeoutSeconds: current?.review.timeoutSeconds ?? 2700,
       maxFindings: current?.review.maxFindings ?? 20,

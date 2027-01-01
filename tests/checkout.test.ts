@@ -56,6 +56,7 @@ fi
       title: "Feature",
       state: "OPEN",
       body: null,
+      author: "author",
       headRefOid: head,
       baseRefOid: base,
     };

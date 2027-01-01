@@ -113,6 +113,24 @@ test("repeatable setup and service lifecycle stay inside an isolated home", asyn
   expect(unit).toContain("bin/rprr.ts");
   expect(unit).toContain(binPath(env.PATH));
   expect((await cli("service", "enable")).code).toBe(0);
+  expect(
+    (
+      await cli(
+        "config",
+        "set",
+        "github.ignoreAuthors",
+        '["lonerockpoint-bot"]',
+      )
+    ).code,
+  ).toBe(0);
+  expect((await cli("setup", "--skip-agent-probe")).code).toBe(0);
+  expect(
+    JSON.parse(await readFile(config, "utf8")).github.ignoreAuthors,
+  ).toEqual(["lonerockpoint-bot"]);
+  expect((await cli("config", "set", "github.ignoreAuthors", "")).code).toBe(0);
+  expect(
+    JSON.parse(await readFile(config, "utf8")).github.ignoreAuthors,
+  ).toBeUndefined();
   expect((await cli("config", "set", "review.maxFindings", "7")).code).toBe(0);
   expect(
     JSON.parse(await readFile(`${config}.bak`, "utf8")).review.maxFindings,

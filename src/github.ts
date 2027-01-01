@@ -15,6 +15,9 @@ const prSchema = z.object({
   body: z.string().nullable(),
   headRefOid: z.string().regex(/^[0-9a-f]{40}$/),
   baseRefOid: z.string().regex(/^[0-9a-f]{40}$/),
+  author: z
+    .union([z.string().min(1), z.object({ login: z.string().min(1) })])
+    .transform((value) => (typeof value === "string" ? value : value.login)),
 });
 
 export type PullRequest = z.infer<typeof prSchema> & { repository: string };
@@ -70,7 +73,7 @@ export async function loadPullRequest(selector: string): Promise<PullRequest> {
     "view",
     selector,
     "--json",
-    "url,number,title,state,body,headRefOid,baseRefOid",
+    "url,number,title,state,body,headRefOid,baseRefOid,author",
   ]);
   const pr = prSchema.parse(JSON.parse(raw));
   const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(

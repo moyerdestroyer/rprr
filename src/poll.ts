@@ -7,6 +7,7 @@ import {
   type RemoteReview,
   reviewIsCurrent,
 } from "./github.ts";
+import { ignoredByPoll } from "./ignore.ts";
 import { notifyDraft } from "./notify.ts";
 import { reviewPullRequest } from "./review.ts";
 import { ReviewLimitError, reviewBudgetKey } from "./review-plan.ts";
@@ -64,6 +65,19 @@ export type PollResult = {
   failed: Array<{ url: string; error: string }>;
 };
 
+async function notifyPending(
+  pr: PullRequest,
+  posted: RemoteReview,
+  deps: Services,
+): Promise<void> {
+  if (posted.state !== "PENDING") return;
+  try {
+    await deps.notify?.(pr, posted);
+  } catch {
+    // Notification failure cannot undo a GitHub draft.
+  }
+}
+
 async function shouldProcess(
   pr: PullRequest,
   previous: RemoteReview | undefined,
@@ -84,6 +98,7 @@ async function processRequest(
   store: ReviewStore,
   deps: Services,
 ): Promise<"completed" | "skipped"> {
+  if (ignoredByPoll(pr, config.github)) return "skipped";
   const previous = await deps.existing(pr, login);
   if (!(await shouldProcess(pr, previous, login, deps))) return "skipped";
   const currentReview = previous && reviewIsCurrent(previous, pr);
@@ -104,13 +119,7 @@ async function processRequest(
       (await createDraft(pr, login, config, store, claim, deps));
     if (!posted) throw new Error("Review was not created");
     store.complete(claim, posted.id, posted.state);
-    if (posted.state === "PENDING") {
-      try {
-        await deps.notify?.(pr, posted);
-      } catch {
-        // Notification failure cannot undo a GitHub draft.
-      }
-    }
+    await notifyPending(pr, posted, deps);
     return "completed";
   } catch (error) {
     store.fail(
